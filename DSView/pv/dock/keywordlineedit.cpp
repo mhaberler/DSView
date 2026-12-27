@@ -120,10 +120,16 @@ void KeyLineEdit::wheelEvent(QWheelEvent *event)
             int v = new_text.toInt();
             int old_v = v;
 
-            if (event->delta() > 0){
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+            int delta = event->angleDelta().y();
+#else
+            int delta = event->delta();
+#endif
+
+            if (delta > 0){
                 v++;
             }
-            else{
+            else if (delta < 0){
                 v--;
             }
 
