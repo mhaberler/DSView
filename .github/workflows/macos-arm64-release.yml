@@ -1,0 +1,70 @@
+name: macOS arm64 release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to create for the release, e.g. v1.3.2-macos-arm64"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash # enables pipefail
+
+jobs:
+  release:
+    runs-on: macos-15 # arm64; also sets the minimum macOS version of the app
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the tag is new
+        run: |
+          git check-ref-format "refs/tags/$TAG"
+          if [ -n "$(git ls-remote origin "refs/tags/$TAG")" ]; then
+            echo "::error::tag $TAG already exists"
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: brew install cmake pkgconf glib libusb fftw boost python@3.15 qtbase qtsvg
+
+      - name: Build
+        run: |
+          python_root="$(brew --prefix python@3.15)/Frameworks/Python.framework/Versions/3.15"
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DPython3_ROOT_DIR="$python_root" \
+            -DPython3_FIND_STRATEGY=LOCATION
+          cmake --build build --parallel "$(sysctl -n hw.ncpu)"
+
+      - name: Package
+        run: |
+          dmg=$(.github/package-macos.sh build dist | tail -n 1)
+          (cd dist && shasum -a 256 "$(basename "$dmg")" > "$(basename "$dmg").sha256")
+          echo "DMG=$dmg" >> "$GITHUB_ENV"
+
+      - name: Create release
+        run: |
+          cat > notes.md <<'NOTES'
+          Unofficial DSView build for Apple silicon (arm64), macOS 15 or later.
+
+          The app is not notarized. After copying it to Applications, clear the quarantine flag once:
+
+              xattr -dr com.apple.quarantine /Applications/DSView.app
+
+          See APPLE_SILICON.md for details.
+          NOTES
+          gh release create "$TAG" "$DMG" "$DMG.sha256" \
+            --target "$GITHUB_SHA" --title "DSView $TAG" --notes-file notes.md
