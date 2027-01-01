@@ -54,6 +54,11 @@ offscreen="$contents/PlugIns/platforms/libqoffscreen.dylib"
 cp "$brew/share/qt/plugins/platforms/libqoffscreen.dylib" "$offscreen"
 chmod u+w "$offscreen"
 macdeployqt "$app" -executable="$offscreen" -libpath="$brew/lib" -no-codesign >&2
+# macdeployqt keeps the Homebrew install name of libraries it found through @rpath,
+# such as libbrotlicommon.
+for lib in "$contents"/Frameworks/*.dylib; do
+	install_name_tool -id "@executable_path/../Frameworks/$(basename "$lib")" "$lib"
+done
 
 # ---- Python: macdeployqt cannot parse Homebrew's versioned framework path (it logs
 # an error and goes on), so copy the framework binary and standard library here.
